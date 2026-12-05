@@ -28,6 +28,60 @@ spec:
         - mountPath: /var/lib/grafana
           name: pv-grafana
 
+      # InfluxDB 3 の admin トークンを Secret から取り出し、データソース定義を生成する。
+      # InfluxDB 3 は Flux 非対応のため SQL / InfluxQL のデータソースを登録する。
+      - name: provision-influxdb-datasource
+        image: busybox:1.35
+        command: ['sh', '-ec']
+        env:
+          - name: INFLUXDB_URL
+            value: http://influxdb:8181
+          - name: INFLUXDB_DATABASE
+            value: mydb
+        args:
+          - |
+            TOKEN="$(sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /etc/influxdb/admin-token.json)"
+            if [ -z "${TOKEN}" ]; then
+              echo "token not found in admin-token.json" >&2
+              exit 1
+            fi
+            umask 077
+            cat > /provisioning/influxdb.yaml <<EOF
+            apiVersion: 1
+            datasources:
+              - name: InfluxDB3-SQL
+                uid: influxdb3-sql
+                type: influxdb
+                access: proxy
+                url: ${INFLUXDB_URL}
+                jsonData:
+                  version: SQL
+                  dbName: ${INFLUXDB_DATABASE}
+                  insecureGrpc: true
+                secureJsonData:
+                  token: "${TOKEN}"
+              - name: InfluxDB3-InfluxQL
+                uid: influxdb3-influxql
+                type: influxdb
+                access: proxy
+                url: ${INFLUXDB_URL}
+                jsonData:
+                  version: InfluxQL
+                  dbName: ${INFLUXDB_DATABASE}
+                  httpMode: GET
+                  httpHeaderName1: Authorization
+                secureJsonData:
+                  httpHeaderValue1: "Token ${TOKEN}"
+            EOF
+            chown 472:472 /provisioning/influxdb.yaml
+            echo "Grafana datasource provisioning file generated."
+        volumeMounts:
+        - name: admin-token
+          mountPath: /etc/influxdb
+          readOnly: true
+        - name: datasource-provisioning
+          mountPath: /provisioning
+
       containers:
         - name: grafana
           # image: grafana/grafana:latest
@@ -62,10 +116,20 @@ spec:
           volumeMounts:
             - mountPath: /var/lib/grafana
               name: pv-grafana
+            - mountPath: /etc/grafana/provisioning/datasources
+              name: datasource-provisioning
+              readOnly: true
       volumes:
         - name: pv-grafana
           persistentVolumeClaim:
             claimName: pvc-grafana
+        - name: admin-token
+          secret:
+            secretName: influxdb-admin-token
+            defaultMode: 0400
+        - name: datasource-provisioning
+          emptyDir:
+            medium: Memory
 ---
 apiVersion: v1
 kind: Service

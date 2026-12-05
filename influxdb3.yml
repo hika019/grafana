@@ -18,14 +18,14 @@ spec:
           - 0
       initContainers:
       - name: fix-permissions
-        # image: busybox:1.35
-        image: python:3.11-slim
+        image: busybox:1.35
         command: ['sh', '-c']
+        # /plugins/.venv は InfluxDB 自身が同梱 Python で作成する。
+        # 別イメージ (python:3.11-slim) で作った venv は python へのリンクが壊れるため作らない。
         args:
           - |
-            chown -R 1000:1000 /var/lib/influxdb3/data
+            chown -R 1000:1000 /var/lib/influxdb3/data /plugins
             chmod -R 755 /var/lib/influxdb3/data
-            python -m venv /plugins/.venv && /plugins/.venv/bin/pip install --upgrade pip
         volumeMounts:
         - mountPath: /var/lib/influxdb3/data
           name: pv-influxdb
