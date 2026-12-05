@@ -84,3 +84,7 @@ spec:
       port: 8181
       targetPort: 8181
       nodePort: 30081
+    - name: http-legacy
+      port: 8086
+      targetPort: 8181
+      nodePort: 30086
